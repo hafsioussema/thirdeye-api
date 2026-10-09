@@ -1,0 +1,64 @@
+generator client {
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma"
+  moduleFormat = "esm"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  HYPERMARKET
+  COMPANY
+  PROJECT_MANAGER
+  SALES_PROMOTER
+  HR_MANAGER
+}
+
+model User {
+  id                 String    @id @default(uuid())
+  email              String    @unique // always stored lowercase + trimmed
+  name               String
+  passwordHash       String
+  role               Role
+  isActive           Boolean   @default(true)
+  failedLogins       Int       @default(0)
+  lockedUntil        DateTime?
+  // Admin-created accounts get a temporary password and must change it first.
+  mustChangePassword Boolean   @default(false)
+  // PROJECT_MANAGER / SALES_PROMOTER: null = applicant, set = hired by an HR_MANAGER.
+  hiredAt            DateTime?
+  hiredById          String?
+  hiredBy            User?     @relation("HiredBy", fields: [hiredById], references: [id], onDelete: SetNull)
+  hires              User[]    @relation("HiredBy")
+  // Profile (editable by the user)
+  phone              String?
+  bio                String?
+  skills             String[]  @default([])
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+  sessions           Session[]
+
+  @@index([hiredById])
+}
+
+// One row per logged-in device. Holds the *hash* of the current refresh token.
+model Session {
+  id                String   @id @default(uuid())
+  userId            String
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash         String   @unique // sha256 of the current refresh token
+  prevTokenHash     String? // previous refresh token: presenting it again = theft signal
+  expiresAt         DateTime // sliding idle expiry
+  absoluteExpiresAt DateTime // hard cap, never extended
+  ip                String?
+  userAgent         String?
+  createdAt         DateTime @default(now())
+  lastUsedAt        DateTime @default(now())
+
+  @@index([userId])
+  @@index([prevTokenHash])
+}
